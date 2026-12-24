@@ -126,8 +126,6 @@ jobs:
         if: matrix.dockerfile == ''
         with:
           toolchain: ${{ env.RUST_VERSION }}
-      - uses: Swatinem/rust-cache@v2
-        if: matrix.dockerfile == ''
       - name: build on the runner
         if: matrix.dockerfile == ''
         run: |
@@ -192,6 +190,8 @@ jobs:
             org.opencontainers.image.title=azemu
             org.opencontainers.image.licenses=MIT OR Apache-2.0
             org.opencontainers.image.version=${{ env.VERSION }}
+      # No Actions cache here or for the macOS build: what a tag writes to it only the same tag can read, so it cost minutes and
+      # pushed the caches of main out. The second build below finds the layers of this one in the job's own builder.
       - name: build the image (from the root Dockerfile) into the local Docker
         uses: docker/build-push-action@v7
         with:
@@ -204,8 +204,6 @@ jobs:
             CARGO_BUILD_JOBS=4
             VERSION=${{ env.VERSION }}
             GIT_COMMIT=${{ github.sha }}
-          cache-from: type=gha,scope=image-${{ matrix.suffix }}
-          cache-to: type=gha,mode=max,scope=image-${{ matrix.suffix }}
       - name: what the image carries
         run: |
           docker image inspect azemu:test --format 'size {{.Size}} bytes, user {{.Config.User}}, labels:{{json .Config.Labels}}'
@@ -239,7 +237,6 @@ jobs:
             CARGO_BUILD_JOBS=4
             VERSION=${{ env.VERSION }}
             GIT_COMMIT=${{ github.sha }}
-          cache-from: type=gha,scope=image-${{ matrix.suffix }}
       - name: keep the digest
         if: needs.prepare.outputs.publish == 'true'
         env:
