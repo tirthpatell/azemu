@@ -224,7 +224,7 @@ impl Persistence {
         .map_err(|e| anyhow!("loading task failed: {e}"))?;
         match result {
             Ok(()) => {
-                e.status.lock().saved_gen = e.service.persist_generation();
+                e.status.lock().saved_gen = e.service.loaded_generation();
                 Ok(())
             }
             Err(err) if discard => {
@@ -241,7 +241,7 @@ impl Persistence {
                     "state of this service was unreadable; moved aside, starting it empty"
                 );
                 let mut st = e.status.lock();
-                st.saved_gen = e.service.persist_generation();
+                st.saved_gen = e.service.loaded_generation();
                 st.discarded_to = Some(aside.display().to_string());
                 Ok(())
             }

@@ -26,7 +26,8 @@ AZEMU_GATEWAY=http://127.0.0.1:4577 AZEMU_CA_FILE=~/.azemu/ca.pem .venv/bin/pyte
 
 Each pytest process starts its own emulator on a free port with a temporary certificate directory, so suites run in parallel and the tests of one suite share it
 (they use unique names and do not reset). `AZEMU_KEEP_LOG` keeps the emulator's log. `tests/run_sdk_suites.py` prints one line per suite (passed, failed, skipped);
-the Service Bus and Event Hubs suites are split per file because their tests wait on receives, and take about half an hour each on a small machine.
+the suites whose tests mostly wait (Service Bus, Event Hubs, Kafka, `auth` and others) are spread over up to 16 processes with `pytest-xdist`, never more than `--jobs`. They need little
+processor time, so a high number helps on any machine with the memory for it: CI uses `--jobs 32` on 4 cores, and `--repeat-failed` to give a test that failed a second try.
 
 ## What the skips mean
 

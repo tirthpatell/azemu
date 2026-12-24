@@ -50,6 +50,7 @@ func (l *wsLog) add(u string) { l.mu.Lock(); l.urls = append(l.urls, u); l.mu.Un
 func (l *wsLog) n() int       { l.mu.Lock(); defer l.mu.Unlock(); return len(l.urls) }
 
 func TestWebSocket_SendAndReceiveOverWssWithTheCaTrustedByTheClient(t *testing.T) {
+	t.Parallel()
 	c, log := wsClient(t, nsWithQueue(t, "ws-q"), "wss")
 	send(t, c, "ws-q", &azservicebus.Message{Body: []byte("over websocket"), Subject: ptr("s")})
 	r := newReceiver(t, c, "ws-q", nil)
@@ -64,6 +65,7 @@ func TestWebSocket_SendAndReceiveOverWssWithTheCaTrustedByTheClient(t *testing.T
 }
 
 func TestWebSocket_PlainWsAlsoWorksAndSharesStateWithATcpClient(t *testing.T) {
+	t.Parallel()
 	ns := nsWithQueue(t, "ws-share")
 	ws, _ := wsClient(t, ns, "ws")
 	tcp := newClient(t, ns)
@@ -77,6 +79,7 @@ func TestWebSocket_PlainWsAlsoWorksAndSharesStateWithATcpClient(t *testing.T) {
 }
 
 func TestWebSocket_ABatchOfLargeMessagesSpansManyWebSocketFrames(t *testing.T) {
+	t.Parallel()
 	c, _ := wsClient(t, nsWithQueue(t, "ws-big"), "wss")
 	body := make([]byte, 240*1024)
 	for i := range body {
@@ -91,6 +94,7 @@ func TestWebSocket_ABatchOfLargeMessagesSpansManyWebSocketFrames(t *testing.T) {
 }
 
 func TestWebSocket_ConnectionStaysUsableAcrossAnIdlePeriodOfSeveralSeconds(t *testing.T) {
+	t.Parallel()
 	c, _ := wsClient(t, nsWithQueue(t, "ws-idle"), "wss")
 	send(t, c, "ws-idle", text("1"))
 	time.Sleep(4 * time.Second)
@@ -103,6 +107,7 @@ func TestWebSocket_ConnectionStaysUsableAcrossAnIdlePeriodOfSeveralSeconds(t *te
 }
 
 func TestTls_AmqpOverTlsWithATokenCredentialAndACustomEndpointPort(t *testing.T) {
+	t.Parallel()
 	ns := nsWithQueue(t, "tls-q")
 	host := ns + ".servicebus.localhost"
 	c, err := azservicebus.NewClient(host, emu.Cred(), &azservicebus.ClientOptions{

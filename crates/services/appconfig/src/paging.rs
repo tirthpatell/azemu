@@ -70,9 +70,13 @@ impl Page {
     }
 }
 
-/// A condition header value, when it is one: in quotes (or weak, or `*`). A bare value is passed over by the service.
+/// A condition header value, when it is one: in quotes (or weak, `W/`, or `*`). A bare value is passed over by the service,
+/// also one that begins with a `W`: etags are base64url, so one in 64 does.
 fn quoted(v: Option<&str>) -> Option<&str> {
-    v.filter(|v| v.trim_start().starts_with(['"', 'W', '*']))
+    v.filter(|v| {
+        let v = v.trim_start();
+        v.starts_with(['"', '*']) || v.starts_with("W/")
+    })
 }
 
 /// Answer a list request. With an etag, `If-None-Match` of the page's etag gives 304.
@@ -150,6 +154,17 @@ mod tests {
         assert_eq!(decode_cursor(&c).unwrap(), "sample_key_188\nsample_label_188");
         assert_eq!(decode_cursor("c2FtcGxlX2tleV8xODgKc2FtcGxlX2xhYmVsXzE4OA").unwrap(), "sample_key_188\nsample_label_188");
         assert!(decode_cursor("!!!").is_none());
+    }
+
+    #[test]
+    fn a_bare_etag_is_no_condition_whatever_letter_it_begins_with() {
+        for bare in ["WyJhYmMiXQ", " WyJhYmMiXQ", "abc", ""] {
+            assert_eq!(quoted(Some(bare)), None, "{bare:?}");
+        }
+        for condition in ["\"WyJhYmMiXQ\"", "W/\"abc\"", "*", " \"abc\""] {
+            assert_eq!(quoted(Some(condition)), Some(condition));
+        }
+        assert_eq!(quoted(None), None);
     }
 
     #[test]

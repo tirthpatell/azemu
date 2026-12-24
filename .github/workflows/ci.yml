@@ -3,9 +3,12 @@
 #   every pull request and every push to main:   formatting, clippy, the crates' own tests, a release build with a smoke test,
 #                                                the container test, licences, the Python SDK suites (all but Service Bus and
 #                                                Event Hubs), and the Go and Rust SDK suites
-#   only when started by hand (Run workflow):    the two slow Python suites (Service Bus, Event Hubs; about half an hour
-#                                                each), the JavaScript, Java and .NET SDK suites, and the Rust tests on
-#                                                macOS (macos-rust: not part of ci-passed)
+#   only when started by hand (Run workflow):    the two slow Python suites (Service Bus, Event Hubs), the JavaScript, Java and
+#                                                .NET SDK suites, and the Rust tests on macOS (macos-rust: not part of ci-passed)
+#
+# A pull request that changes no file a job works on takes over main's result for the crate tests and the release build
+# (.github/scripts/same-as-base.sh). Compiled dependencies are cached by main only: what a pull request saves no other branch can
+# read, and it pushes the caches of main over the limit of 10 GB.
 #
 # Nothing runs on a schedule.
 #
@@ -70,6 +73,8 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: clippy, every target
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: clippy, without the optional features
@@ -105,76 +110,132 @@ jobs:
   unit-tests:
     name: Crate tests
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # same-as-base.sh
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0" # a panic still names its file and line; the 328 test programs link faster
+      # the dependencies (the JavaScript engine above all) a little optimised, debug assertions and overflow checks stay on
+      OPT: --config=profile.dev.package.'*'.opt-level=1
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # same-as-base.sh compares with the commit a pull request is merged with
+      # The paths are every file these tests are built from or read. A pull request that changes none of them (an SDK suite, a page)
+      # does not repeat what passed for the same files on main.
+      - name: same files as on main?
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="$(.github/scripts/same-as-base.sh "Crate tests" Cargo.toml Cargo.lock crates docs/SETTINGS.md .config)"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          [ -z "$run" ] || echo "These tests passed for the same files on main: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.main.outputs.run == ''
         with:
           toolchain: ${{ env.RUST_VERSION }}
       - uses: Swatinem/rust-cache@v2
-      # Some tests assert on wall-clock time (a request must not wait for a save, a limit must stop a script quickly), and a
-      # shared runner can stall for a moment. A failed run is repeated once: a test that fails twice is a real failure.
-      - name: cargo test (repeated once if it fails)
+        if: steps.main.outputs.run == ''
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true # a failing test does not make the compiled dependencies wrong
+          key: opt1 # change it with OPT: the cache does not see that
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        if: steps.main.outputs.run == ''
+        with:
+          tool: nextest@0.9.154
+      - name: compile
+        if: steps.main.outputs.run == ''
+        run: cargo nextest run "$OPT" --workspace --locked --no-run
+      # .config/nextest.toml: which tests run alone, and that a test that fails gets one second try
+      - name: tests
+        if: steps.main.outputs.run == ''
         run: |
-          cargo test --workspace --locked --no-fail-fast || {
-            echo "::warning::crate tests failed once; running them again"
-            cargo test --workspace --locked --no-fail-fast
-          }
+          cargo nextest run "$OPT" --workspace --locked --profile ci 2>&1 | tee "$RUNNER_TEMP/tests.txt"
+          sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/tests.txt" | sed -n 's/^ *FLAKY /::warning::passed only the second time: /p' | sort -u
+      - name: examples in the documentation comments
+        if: steps.main.outputs.run == ''
+        run: cargo test "$OPT" --workspace --locked --doc
 
   build:
     name: Release build and smoke test
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read # same-as-base.sh, and the program of that run
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # The paths are every file the program is built from. A pull request that changes none of them gets the program main built.
+      - name: same files as on main?
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="$(.github/scripts/same-as-base.sh "Release build and smoke test" Cargo.toml Cargo.lock crates)"
+          if [ -n "$run" ] && gh run download "$run" --name azemu-linux-x86_64 --dir dist; then
+            chmod +x dist/azemu
+            echo "built=true" >> "$GITHUB_OUTPUT"
+            echo "The program of the same files on main: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.main.outputs.built != 'true'
         with:
           toolchain: ${{ env.RUST_VERSION }}
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked -p azemu
+        if: steps.main.outputs.built != 'true'
+        with:
+          shared-key: release # replay.yml reads it too
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build --release --locked -p azemu && mkdir -p dist && cp target/release/azemu dist/azemu
+        if: steps.main.outputs.built != 'true'
       - name: smoke test (start, health, a blob, a Cosmos stored procedure, stop)
-        run: python3 tools/release/smoke_test.py target/release/azemu --expect-commit any
-      - run: mkdir dist && cp target/release/azemu dist/azemu
+        run: python3 tools/release/smoke_test.py dist/azemu --expect-commit any
       - uses: actions/upload-artifact@v7
         with:
           name: azemu-linux-x86_64
           path: dist/azemu
-          retention-days: 3
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 3 }} # main's is what later pull requests may use
           if-no-files-found: error
 
   python-suites:
-    name: Python SDK suites (fast ones)
+    name: Python SDK suites (fast ones, ${{ matrix.part }})
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: Cosmos DB, storage and others
+            suites: --only cosmos --only kafka --only keyvault --only persistence --only datalake --only blob --only table --only storage_events
+          # what is not named above, and not one of the slow suites below: a new suite runs here by itself
+          - part: authorisation and the rest
+            suites: >-
+              --skip cosmos --skip kafka --skip keyvault --skip persistence --skip datalake --skip blob --skip table --skip storage_events
+              --skip servicebus --skip eventhubs
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: tests/sdk-python/requirements.txt
-      - run: pip install -r tests/sdk-python/requirements.txt
+      - run: pip install -q uv==0.14.0 && uv pip install --system --compile-bytecode -r tests/sdk-python/requirements.txt
       - uses: actions/download-artifact@v8
         with:
           name: azemu-linux-x86_64
           path: dist
       - run: chmod +x dist/azemu
-      # every suite but servicebus and eventhubs (the slow-suites job below)
+      # most of these tests wait, so there are many more processes than cores
       - name: run the suites
-        run: |
-          suites() {
-            python tests/run_sdk_suites.py --bin dist/azemu --jobs 4 \
-              --only appconfig --only arm --only auth --only blob --only cosmos --only datalake --only eventgrid --only faults \
-              --only file --only identity --only kafka --only keyvault --only monitor --only persistence --only queue \
-              --only schemaregistry --only seed --only storage_events --only table \
-              | tee "$RUNNER_TEMP/python-suites.txt"
-          }
-          suites || { echo "::warning::the Python suites failed once; running them again"; suites; }
+        run: python tests/run_sdk_suites.py --bin dist/azemu --jobs 32 --repeat-failed ${{ matrix.suites }} | tee "$RUNNER_TEMP/python-suites.txt"
       - name: summary
         if: always()
         run: |
-          { echo '### Python SDK suites (fast ones)'; echo '```'; cat "$RUNNER_TEMP/python-suites.txt" 2>/dev/null || echo "no output"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### Python SDK suites (${{ matrix.part }})'; echo '```'; cat "$RUNNER_TEMP/python-suites.txt" 2>/dev/null || echo "no output"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   container:
     name: Container test
@@ -199,7 +260,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -209,16 +270,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: tests/sdk-python/requirements.txt
-      - run: pip install -r tests/sdk-python/requirements.txt
+      - run: pip install -q uv==0.14.0 && uv pip install --system --compile-bytecode -r tests/sdk-python/requirements.txt
       - uses: actions/download-artifact@v8
         with:
           name: azemu-linux-x86_64
           path: dist
       - run: chmod +x dist/azemu
       - name: run the suite
-        run: python tests/run_sdk_suites.py --bin dist/azemu --jobs 4 --only ${{ matrix.suite }} | tee "$RUNNER_TEMP/suite.txt"
+        run: python tests/run_sdk_suites.py --bin dist/azemu --jobs 16 --repeat-failed --only ${{ matrix.suite }} | tee "$RUNNER_TEMP/suite.txt"
       - name: summary
         if: always()
         run: |
@@ -278,10 +337,11 @@ jobs:
         env:
           AZEMU_BIN: ${{ github.workspace }}/dist/azemu
         run: |
-          go test -count=1 -p 3 ./... || {
-            echo "::warning::the Go suite failed once; running it again"
-            go test -count=1 -p 3 ./...
-          }
+          go test -count=1 -p 4 -parallel 16 ./... 2>&1 | tee "$RUNNER_TEMP/go.txt" && exit
+          mapfile -t failed < <(sed -n 's/^FAIL\t\(azemu-sdk-go[^\t ]*\).*/\1/p' "$RUNNER_TEMP/go.txt" | sort -u)
+          [ "${#failed[@]}" -gt 0 ] || exit 1
+          echo "::warning::failed once, running again: ${failed[*]}"
+          go test -count=1 -p 1 "${failed[@]}"
 
   sdk-java:
     name: Java SDK suite
@@ -338,11 +398,13 @@ jobs:
           AZEMU_BIN: ${{ github.workspace }}/dist/azemu
         run: tests/sdk-dotnet/run.sh
 
-  sdk-rust:
-    name: Rust SDK suite
-    needs: build
+  # compiled beside the release build, so that only the tests themselves wait for it
+  sdk-rust-compile:
+    name: Rust SDK suite, compile
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -354,21 +416,50 @@ jobs:
             tests/sdk-rust
             tests/sdk-rust/beta
             tests/sdk-rust/older
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: nextest@0.9.154
+      - name: compile (stable SDK crates, the beta crates, the older versions)
+        run: |
+          mkdir archives
+          for project in . beta older; do
+            (cd "tests/sdk-rust/$project" && cargo nextest archive --archive-file "$GITHUB_WORKSPACE/archives/${project/./stable}.tar.zst")
+          done
+          ls -l archives
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk-rust-tests
+          path: archives
+          retention-days: 1
+          compression-level: 0 # they are compressed
+          if-no-files-found: error
+
+  sdk-rust:
+    name: Rust SDK suite
+    needs: [build, sdk-rust-compile]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: nextest@0.9.154
       - uses: actions/download-artifact@v8
         with:
-          name: azemu-linux-x86_64
+          pattern: "{azemu-linux-x86_64,sdk-rust-tests}"
+          merge-multiple: true
           path: dist
       - run: chmod +x dist/azemu
       - name: run the suite (stable SDK crates, then the beta crates, then the older versions)
         env:
           AZEMU_BIN: ${{ github.workspace }}/dist/azemu
         run: |
-          suite() {
-            (cd tests/sdk-rust && cargo test --no-fail-fast) &&
-              (cd tests/sdk-rust/beta && cargo test --no-fail-fast) &&
-              (cd tests/sdk-rust/older && cargo test --no-fail-fast)
-          }
-          suite || { echo "::warning::the Rust suite failed once; running it again"; suite; }
+          for project in . beta older; do
+            (cd "tests/sdk-rust/$project" && cargo nextest run --archive-file "$GITHUB_WORKSPACE/dist/${project/./stable}.tar.zst" --workspace-remap . \
+              --no-fail-fast --retries 1 --test-threads 16 --status-level retry --final-status-level flaky) || failed=1
+          done
+          exit "${failed:-0}"
 
   # The Rust SDK crates on macOS, started by hand. There the TLS stack asks the Keychain and does not read SSL_CERT_FILE, so the
   # emulator's certificate authority is put in the System keychain (docs/rust.md, section 3). Not part of ci-passed.
@@ -391,6 +482,7 @@ jobs:
             .
             tests/sdk-rust
             examples/rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --locked -p azemu
       - name: start azemu with a certificate directory that stays
         run: |
@@ -431,7 +523,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [format, clippy, licences, unit-tests, build, python-suites, container, python-slow, sdk-js, sdk-go, sdk-java, sdk-dotnet, sdk-rust]
+    needs: [format, clippy, licences, unit-tests, build, python-suites, container, python-slow, sdk-js, sdk-go, sdk-java, sdk-dotnet, sdk-rust-compile, sdk-rust]
     runs-on: ubuntu-latest
     steps:
       - name: every job that ran succeeded

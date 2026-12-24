@@ -44,7 +44,7 @@ import importlib.util  # noqa: E402
 _spec = importlib.util.spec_from_file_location("azemu_root_conftest", pathlib.Path(__file__).resolve().parents[1] / "conftest.py")
 _root = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_root)
-ROOT, Emu, _free_port, _wait_healthy = _root.ROOT, _root.Emu, _root._free_port, _root._wait_healthy
+ROOT, Emu, _ready_port, _wait_healthy = _root.ROOT, _root.Emu, _root._ready_port, _root._wait_healthy
 
 
 def _binary() -> str:
@@ -70,11 +70,10 @@ class Persistent:
         """Start the emulator on the data directory and wait until it answers. `expect_failure`: it must exit
         instead, and (exit code, log text) is returned."""
         assert self.proc is None or self.proc.poll() is not None, "already running; stop() it first"
-        port = _free_port()
         self._runs += 1
         self._log_path = self.work / f"run{self._runs}.log"
         log = open(self._log_path, "wb")
-        args = [_binary(), "--port", str(port), "--cert-dir", str(self.cert_dir), "--log-level", "debug"]
+        args = [_binary(), "--port", "0", "--cert-dir", str(self.cert_dir), "--log-level", "debug"]
         if data_dir:
             args += ["--data-dir", str(self.data_dir)]
         args += list(extra_args)
@@ -89,6 +88,7 @@ class Persistent:
                 self.proc.kill()
                 raise AssertionError("emulator was expected to refuse to start but kept running")
             return code, self.log_text()
+        port = _ready_port(self._log_path, self.proc)
         _wait_healthy(port, self.proc)
         self.emu = Emu(port, str(self.cert_dir / "ca.pem"), proc=self.proc)
         return self

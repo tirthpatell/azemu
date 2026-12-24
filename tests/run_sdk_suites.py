@@ -4,10 +4,13 @@
     .venv/bin/python tests/run_sdk_suites.py                 # each suite on its own binary
     .venv/bin/python tests/run_sdk_suites.py --bin target/debug/azemu   # all on the unified binary
     .venv/bin/python tests/run_sdk_suites.py --only blob --only queue
-    .venv/bin/python tests/run_sdk_suites.py --jobs 6
+    .venv/bin/python tests/run_sdk_suites.py --jobs 12
 
-Each pytest process starts its own emulator on a free port, so suites run in
-parallel. Slow suites (Service Bus waits on receives) are split per file.
+`--jobs` is how many pytest processes run at the same time. Each starts its own emulator on a free port, so suites run in
+parallel, and the suites whose tests mostly wait (`WORKERS`) are spread over several processes (pytest-xdist).
+
+`--repeat-failed`: the tests that failed (only those) run once more after everything else, one at a time. For a busy machine,
+where a test can miss a deadline; a test that fails twice has failed, and one that passes the second time is named.
 
 The emulator does not create queues, event hubs, consumer groups or Event Grid topics by being named (as Azure does not),
 so the first pass runs every suite against the default emulator, with `AZEMU_LENIENT` and the services' `..._AUTOCREATE`
@@ -27,11 +30,16 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SUITES = ROOT / "tests" / "sdk-python"
-SPLIT_PER_FILE = {"servicebus", "eventhubs"}
+# Suites spread over several processes, and over how many at most; the others run in one. The longest come first: it is also
+# the order in which the suites start.
+WORKERS = {"servicebus": 16, "eventhubs": 16, "auth": 20, "kafka": 7, "persistence": 7, "cosmos": 4, "storage_events": 5,
+           "faults": 5, "eventgrid": 4, "arm": 3, "blob": 2}
 # Suites that need several services in one process: always run on the unified binary.
 NEEDS_UNIFIED = {"storage_events", "arm", "kafka", "persistence", "seed", "faults", "auth"}
 # Suites whose emulator runs with strict authorisation on (`docs/strict-auth.md`); every other suite runs with the mode off.
@@ -50,20 +58,14 @@ SECOND_PASS["arm"] = (["AZEMU_BLOB_VERSIONING"], "versioning")
 ALL_AUTOCREATE_VARS = {v for vs, _ in SECOND_PASS.values() for v in vs} | {"AZEMU_LENIENT"}
 
 
-def jobs_for(suite: pathlib.Path):
-    if suite.name in SPLIT_PER_FILE:
-        return [(suite.name, str(f)) for f in sorted(suite.glob("test_*.py"))]
-    return [(suite.name, str(suite))]
-
-
-def run(job, binary, autocreate=False):
-    """One pytest process. `autocreate`: the second pass (only the tests carrying the suite's second-pass marker, the
-    suite's variables on)."""
-    name, target = job
+def pytest_run(suite, binary, second_pass, workers, cache, only_failed=False):
+    """One pytest run. `second_pass`: only the tests carrying the suite's second-pass marker, with the suite's variables on.
+    `only_failed`: only the tests that failed in the run before (pytest keeps their names in `cache`)."""
+    name = suite.name
     env = {k: v for k, v in os.environ.items() if k not in ALL_AUTOCREATE_VARS and k != "AZEMU_STRICT_AUTH"}
     if name in STRICT_AUTH:
         env["AZEMU_STRICT_AUTH"] = "1"
-    if autocreate:
+    if second_pass:
         for var in SECOND_PASS[name][0]:
             env[var] = "1"
     if binary:
@@ -71,11 +73,16 @@ def run(job, binary, autocreate=False):
     elif name in NEEDS_UNIFIED:
         # no binary named: the suite's fixture finds the unified one (target/release/azemu or target/debug/azemu)
         env.pop("AZEMU_BIN", None)
+    cmd = [sys.executable, "-m", "pytest", str(suite), "-q", "-o", f"cache_dir={cache}"]
+    if second_pass:
+        cmd += ["-m", SECOND_PASS[name][1]]
+    if only_failed:
+        cmd += ["--last-failed", "--last-failed-no-failures", "none"]
+    elif workers > 1:
+        # one test at a time to each process: the lengths differ too much to hand them out in blocks
+        cmd += ["-n", str(workers), "--dist", "load", "--maxschedchunk", "1"]
     started = time.time()
-    proc = subprocess.run(
-        [sys.executable, "-m", "pytest", target, "-q", "-p", "no:cacheprovider"] + (["-m", SECOND_PASS[name][1]] if autocreate else []),
-        cwd=ROOT, env=env, capture_output=True, text=True,
-    )
+    proc = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
     out = proc.stdout
     counts = {}
     last = out.strip().splitlines()[-1] if out.strip() else ""
@@ -83,32 +90,83 @@ def run(job, binary, autocreate=False):
         counts[word.rstrip("s") if word.startswith("error") else word] = int(n)
     failed = [l[len("FAILED "):].split(" - ")[0] for l in out.splitlines() if l.startswith("FAILED ")]
     errored = [l[len("ERROR "):].split(" - ")[0] for l in out.splitlines() if l.startswith("ERROR ")]
-    return name, counts, failed + errored, time.time() - started, proc.returncode, last
+    return {"counts": counts, "bad": failed + errored, "secs": time.time() - started, "rc": proc.returncode, "last": last, "out": out}
+
+
+class Slots:
+    """`take(n)` waits until n of the processes that may run at the same time are free."""
+
+    def __init__(self, n):
+        self.free, self.changed = n, threading.Condition()
+
+    def take(self, n):
+        with self.changed:
+            self.changed.wait_for(lambda: self.free >= n)
+            self.free -= n
+
+    def give(self, n):
+        with self.changed:
+            self.free += n
+            self.changed.notify_all()
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bin", help="emulator binary for every suite (default: each suite's own binary)")
     ap.add_argument("--only", action="append", help="suite name; repeatable")
-    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--skip", action="append", default=[], help="suite name to leave out; repeatable")
+    ap.add_argument("--jobs", type=int, default=4, help="pytest processes at the same time (default 4)")
+    ap.add_argument("--repeat-failed", action="store_true", help="run the tests that failed once more at the end")
     args = ap.parse_args()
 
     suites = sorted(p for p in SUITES.iterdir() if p.is_dir() and (p / "conftest.py").exists())
     if args.only:
         suites = [s for s in suites if s.name in args.only]
-    jobs = [(j, False) for s in suites for j in jobs_for(s)]
-    jobs += [(j, True) for s in suites if s.name in SECOND_PASS for j in jobs_for(s)]
+    suites = [s for s in suites if s.name not in args.skip]
+    order = list(WORKERS)
+    jobs = [(s, False) for s in suites] + [(s, True) for s in suites if s.name in SECOND_PASS]
+    # the first passes of the longest suites first; the second passes are a few tests each and need one process
+    jobs.sort(key=lambda j: (j[1], order.index(j[0].name) if j[0].name in WORKERS else len(order)))
+
+    slots = Slots(args.jobs)
+    repeated = []
+    with tempfile.TemporaryDirectory(prefix="azemu-suites-") as scratch, concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        def one(suite, second, workers):
+            try:
+                return pytest_run(suite, args.bin, second, workers, f"{scratch}/{suite.name}-{int(second)}")
+            finally:
+                slots.give(workers)
+
+        running = []
+        for suite, second in jobs:
+            workers = 1 if second else min(WORKERS.get(suite.name, 1), args.jobs)
+            slots.take(workers)
+            running.append((suite, second, pool.submit(one, suite, second, workers)))
+        results = [(suite, second, f.result()) for suite, second, f in running]
+        for suite, second, r in results:
+            if args.repeat_failed and r["rc"] == 1 and r["bad"]:
+                again = pytest_run(suite, args.bin, second, 1, f"{scratch}/{suite.name}-{int(second)}", only_failed=True)
+                r["secs"] += again["secs"]
+                # only a clean second run that ran every one of them clears them
+                fixed = again["counts"].get("passed", 0)
+                if again["rc"] == 0 and fixed == len(r["bad"]):
+                    print(f"---- {suite.name}, first try\n{r['out']}\n----")
+                    repeated += r["bad"]
+                    r["counts"]["passed"] = r["counts"].get("passed", 0) + fixed
+                    r["counts"].pop("failed", None), r["counts"].pop("error", None)
+                    r["bad"] = []
 
     totals = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        for name, counts, bad, secs, rc, last in pool.map(lambda j: run(j[0], args.bin, j[1]), jobs):
-            t = totals.setdefault(name, {"counts": {}, "bad": [], "secs": 0.0, "broken": []})
-            for k, v in counts.items():
-                t["counts"][k] = t["counts"].get(k, 0) + v
-            t["bad"] += bad
-            t["secs"] += secs
-            if rc not in (0, 1, 5) or (not counts and rc != 5):
-                t["broken"].append(last or f"pytest exit code {rc}")
+    for suite, second, r in sorted(results, key=lambda x: (x[0].name, x[1])):
+        t = totals.setdefault(suite.name, {"counts": {}, "bad": [], "secs": 0.0, "broken": []})
+        for k, v in r["counts"].items():
+            t["counts"][k] = t["counts"].get(k, 0) + v
+        t["bad"] += r["bad"]
+        t["secs"] += r["secs"]
+        if r["rc"] not in (0, 1, 5) or (not r["counts"] and r["rc"] != 5):
+            t["broken"].append(r["last"] or f"pytest exit code {r['rc']}")
+        if r["bad"] or t["broken"]:
+            print(f"---- {suite.name}\n{r['out']}\n----")
 
     grand = {}
     print(f"{'suite':<12} {'passed':>7} {'failed':>7} {'skipped':>8} {'xfailed':>8} {'error':>6}  seconds")
@@ -124,6 +182,10 @@ def main():
             print(f"    DID NOT RUN CLEANLY: {b}")
     print(f"{'total':<12} {grand.get('passed', 0):>7} {grand.get('failed', 0):>7} {grand.get('skipped', 0):>8} "
           f"{grand.get('xfailed', 0):>8} {grand.get('error', 0):>6}")
+    for b in repeated:
+        print(f"PASSED ONLY THE SECOND TIME: {b}")
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning::passed only the second time: {b}")
     bad = grand.get("failed", 0) + grand.get("error", 0) + sum(len(t["broken"]) for t in totals.values())
     return 1 if bad else 0
 

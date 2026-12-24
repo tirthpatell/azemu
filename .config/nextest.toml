@@ -1,0 +1,35 @@
+# cargo-nextest (https://nexte.st), which CI runs the crate tests with: `cargo nextest run --workspace --profile ci`.
+# `cargo test --workspace` runs the same tests, one test program after the other.
+nextest-version = "0.9.127"
+
+# These tests keep each other out with a lock inside one process; nextest gives every test a process of its own.
+[test-groups]
+script-workers = { max-threads = 1 }
+timing = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'package(azemu-cosmos) & binary(script_workers)'
+test-group = 'script-workers'
+
+# These compare how long two things take (a request must not wait for a save), or work hard against a limit of a few seconds: one
+# at a time, first, with few others beside them.
+[[profile.default.overrides]]
+filter = '''
+test(/(^|::)a_save_does_not_(hold_the_lock|make_requests_wait)/)
+| (package(azemu-blob) & (test(/^lock_tests::/) | test(=a_query_does_not_stop_other_requests)))
+| (package(azemu-eventhubs) & test(=a_check_over_the_step_budget_is_a_clear_400_and_does_not_hold_other_requests_up))
+| (package(azemu-arm) & test(/^template::schema::tests::(work_is_charged_to_the_budget|a_schema_and_a_value_of_twenty_thousand)/))
+'''
+test-group = 'timing'
+threads-required = 9
+priority = 100
+
+[profile.ci]
+fail-fast = false
+# more than the 4 cores of a hosted runner: many tests wait
+test-threads = 12
+# a shared runner can stall for a moment; a test that needs its second try is listed as FLAKY
+retries = 1
+slow-timeout = { period = "60s", terminate-after = 5 }
+status-level = "retry" # shows why the first try failed
+final-status-level = "flaky"

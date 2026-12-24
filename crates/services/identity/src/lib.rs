@@ -40,6 +40,9 @@ pub(crate) struct KeySlot {
     making: tokio::sync::Mutex<()>,
     /// 1 once there is a key, 0 before (`persist_generation`).
     generation: AtomicU64,
+    /// 1 when the key was read from the data directory (`loaded_generation`): the key is made in the background, so it can be
+    /// there before the directory is read, and must still be saved.
+    loaded: AtomicU64,
 }
 
 impl Default for IdentityService {
@@ -203,6 +206,10 @@ impl Service for IdentityService {
     /// The only state worth keeping is the signing key, so that tokens issued before a restart still verify.
     fn persist_generation(&self) -> Option<u64> {
         Some(self.key.generation.load(Ordering::SeqCst))
+    }
+
+    fn loaded_generation(&self) -> Option<u64> {
+        Some(self.key.loaded.load(Ordering::SeqCst))
     }
 
     fn save(&self, dir: &std::path::Path) -> std::io::Result<()> {

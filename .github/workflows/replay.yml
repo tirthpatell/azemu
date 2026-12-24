@@ -37,6 +37,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   CARGO_BUILD_JOBS: "4"
+  RUST_BACKTRACE: "1" # part of the cache's key: as in ci.yml
 
 jobs:
   replay:
@@ -49,6 +50,9 @@ jobs:
         with:
           toolchain: ${{ env.RUST_VERSION }}
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release # what the release build of ci.yml keeps
+          save-if: false
       - run: cargo build --release --locked -p azemu
       - uses: actions/setup-python@v7
         with:

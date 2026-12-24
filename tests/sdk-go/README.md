@@ -8,7 +8,7 @@ and `go-amqp`, the AMQP 1.0 library under Service Bus and Event Hubs. What the G
 
 ```bash
 cd tests/sdk-go
-go test -count=1 -p 2 ./...              # everything, about 75 seconds once built (-count=1: go test does not see a new emulator binary)
+go test -count=1 -p 4 -parallel 16 ./... # everything, well under a minute once built; the tests mostly wait (-count=1: go test does not see a new emulator binary)
 go test -p 2 ./servicebus                # one service
 go test -count=1 ./faults                # fault rules (docs/faults.md) with the Blob and Cosmos DB clients: retries, Retry-After, dropped connections, delays
 AZEMU_RUN_FINDINGS=1 go test -count=1 ./servicebus   # also run the tests that show a known emulator difference (they fail)

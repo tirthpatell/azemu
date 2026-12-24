@@ -39,6 +39,7 @@ func checkpointContainer(t testing.TB) *container.Client {
 }
 
 func TestCheckpointStore_ClaimOwnershipThenListOwnershipAndSecondClaimWithAStaleETagFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, err := checkpoints.NewBlobStore(checkpointContainer(t), nil)
 	if err != nil {
@@ -68,6 +69,7 @@ func TestCheckpointStore_ClaimOwnershipThenListOwnershipAndSecondClaimWithAStale
 }
 
 func TestCheckpointStore_SetAndListCheckpointsKeepOffsetAndSequenceNumber(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, _ := checkpoints.NewBlobStore(checkpointContainer(t), nil)
 	const fq, hub, group = "ns.eventhub.localhost", "hub", "$Default"
@@ -136,6 +138,7 @@ func runProcessor(ctx context.Context, t testing.TB, proc *azeventhubs.Processor
 }
 
 func TestProcessor_OwnsAllFourPartitionsReadsEverythingAndCheckpointsSoARestartSkipsProcessedEvents(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	skipIfNoGeoReplicationFactor(t, ns, "proc1")
 	p := newProducer(t, ns, "proc1")
@@ -181,6 +184,7 @@ func TestProcessor_OwnsAllFourPartitionsReadsEverythingAndCheckpointsSoARestartS
 }
 
 func TestProcessor_TwoProcessorsSharingOneCheckpointStoreSplitThePartitionsBetweenThem(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	skipIfNoGeoReplicationFactor(t, ns, "proc2")
 	p := newProducer(t, ns, "proc2")
@@ -220,6 +224,7 @@ func TestProcessor_TwoProcessorsSharingOneCheckpointStoreSplitThePartitionsBetwe
 // ---- other transports ----
 
 func TestWebSocket_ProducerAndConsumerOverWss(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	dial := func(ctx context.Context, params azeventhubs.WebSocketConnParams) (net.Conn, error) {
 		hc := &http.Client{Transport: emu.E.HTTP1Transport()}
@@ -248,6 +253,7 @@ func TestWebSocket_ProducerAndConsumerOverWss(t *testing.T) {
 }
 
 func TestTls_ProducerAndConsumerWithATokenCredentialAndTheEmulatorsCa(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	host := ns + ".eventhub.localhost"
 	custom := emu.E.Host("eventhub", ns)
@@ -270,6 +276,7 @@ func TestTls_ProducerAndConsumerWithATokenCredentialAndTheEmulatorsCa(t *testing
 }
 
 func TestSend_ToAHubThatDoesNotExistCreatesItOnFirstUseLikeTheEmulatorSaysAndAnotherNamespaceIsSeparate(t *testing.T) {
+	t.Parallel()
 	p1 := newProducer(t, newNS(), "same-name")
 	p2 := newProducer(t, newNS(), "same-name")
 	sendTo(t, p1, &azeventhubs.EventDataBatchOptions{PartitionID: ptr("0")}, ev("ns1"))

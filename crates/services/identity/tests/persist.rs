@@ -47,6 +47,21 @@ async fn ready(srv: &TestServer) {
 }
 
 #[tokio::test]
+async fn a_key_that_is_made_before_the_directory_is_read_is_saved() {
+    let d = dir("early");
+    let svc = Arc::new(IdentityService::new());
+    svc.signing_key().await.unwrap(); // what a slow start gives the background task time for
+    let srv = TestServer::start_persistent(vec![svc], &d).await;
+    let access = token(&srv).await;
+    srv.shutdown().await.unwrap();
+
+    let srv = open(&d).await;
+    verify(&access, &jwks(&srv).await);
+    srv.shutdown().await.unwrap();
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[tokio::test]
 async fn tokens_issued_before_a_restart_verify_after_it_and_refresh_tokens_work() {
     let d = dir("key");
     let srv = open(&d).await;

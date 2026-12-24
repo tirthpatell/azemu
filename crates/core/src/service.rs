@@ -113,6 +113,13 @@ pub trait Service: Send + Sync + 'static {
         None
     }
 
+    /// The generation that the files just read by [`load`](Service::load) stand for. The default is right for a service whose
+    /// state changes only through requests: none is served before the load is over. A service that also makes state by
+    /// itself says here whether that is on disk, or core would take it for saved.
+    fn loaded_generation(&self) -> Option<u64> {
+        self.persist_generation()
+    }
+
     /// Write the state into `dir`, a directory that belongs to this service alone and exists. Called on
     /// a blocking thread, never on the async runtime, and never twice at once for one service. Do not
     /// hold the service's lock while encoding or writing: take what is needed under the lock (cheap
