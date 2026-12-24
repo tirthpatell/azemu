@@ -4,6 +4,15 @@ All notable changes to azemu are written here, newest first. The version is the 
 `azemu --version` prints it with the commit the binary was built from. The project follows [Semantic Versioning](https://semver.org/),
 with the usual allowance for versions below 1.0: a minor version may change a flag, a setting or the answer of an endpoint.
 
+## Unreleased
+
+### Fixed
+
+- App Configuration: a list request with an `If-None-Match` or `If-Match` value without quotes that begins with a `W` (one etag in 64) was taken for a condition; it is passed over, like every
+  other value without quotes.
+- `--data-dir`: on the first start with a new data directory the signing key of the token issuer could be ready before the directory was read, and was then never saved, so that tokens issued
+  in that run did not verify after a restart.
+
 ## 0.3.0
 
 Six things an emulator of Azure usually cannot do, all off or out of the way until asked for: **faults on request** (throttling, errors, latency, dropped connections), a **strict authorisation mode**

@@ -122,7 +122,9 @@ async fn fill(srv: &TestServer) {
         "subscription",
     );
     // Monitor and File
-    let track = json!([{"ver": 1, "name": "Microsoft.ApplicationInsights.Request", "time": "2026-11-24T10:00:00Z", "iKey": "11111111-2222-3333-4444-555555555555",
+    // an item older than 48 hours is refused, so its time is now
+    let now = azemu_core::time::iso8601_secs(azemu_core::time::OffsetDateTime::now_utc());
+    let track = json!([{"ver": 1, "name": "Microsoft.ApplicationInsights.Request", "time": now, "iKey": "11111111-2222-3333-4444-555555555555",
         "data": {"baseType": "RequestData", "baseData": {"ver": 2, "id": "a", "name": "GET /", "duration": "0.00:00:00.012", "responseCode": "200", "success": true}}}]);
     ok(
         http(srv, "POST", &format!("{}/v2/track", srv.url("in", "eastus")), &[("content-type", "application/json")], &track.to_string())

@@ -377,8 +377,14 @@ fn a_worker_has_only_its_pipes_an_empty_environment_and_its_limits() {
     let run = spawn_run(emu.port, "spin");
     let w = emu.wait_workers(1, Duration::from_secs(2));
     assert_eq!(w.len(), 1);
-    thread::sleep(Duration::from_millis(100));
     let pid = w[0];
+    // the last thing the worker does before it runs a script is to limit its address space
+    let limits = || std::fs::read_to_string(format!("/proc/{pid}/limits")).unwrap();
+    let limited = |l: &str| l.lines().any(|l| l.starts_with("Max address space") && !l.contains("unlimited"));
+    let t = Instant::now();
+    while !limited(&limits()) && t.elapsed() < Duration::from_secs(2) {
+        thread::sleep(Duration::from_millis(10));
+    }
     let mut fds: Vec<String> =
         std::fs::read_dir(format!("/proc/{pid}/fd")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     fds.sort();
@@ -388,7 +394,7 @@ fn a_worker_has_only_its_pipes_an_empty_environment_and_its_limits() {
     assert!(held("8") && held("9"), "the emulator did not inherit the descriptors this test gives it");
     let env = std::fs::read(format!("/proc/{pid}/environ")).unwrap();
     assert_eq!(String::from_utf8_lossy(&env).trim_end_matches('\0'), "MALLOC_ARENA_MAX=1");
-    let limits = std::fs::read_to_string(format!("/proc/{pid}/limits")).unwrap();
+    let limits = limits();
     let line = |name: &str| limits.lines().find(|l| l.starts_with(name)).unwrap_or("").to_string();
     assert!(!line("Max address space").contains("unlimited"), "{}", line("Max address space"));
     assert!(!line("Max cpu time").contains("unlimited"), "{}", line("Max cpu time"));
@@ -666,8 +672,9 @@ fn shutting_the_emulator_down_while_scripts_run_leaves_no_worker() {
         assert_eq!(w.len(), 3);
         let signal = how.split_whitespace().nth(1).unwrap();
         assert!(Command::new("kill").args([signal, &emu.pid().to_string()]).status().unwrap().success());
+        // SIGTERM gives the requests that run 5 seconds to end (`DRAIN_TIMEOUT` of azemu-core) before the emulator goes
         let t = Instant::now();
-        while w.iter().any(|p| alive(*p)) && t.elapsed() < Duration::from_secs(5) {
+        while w.iter().any(|p| alive(*p)) && t.elapsed() < Duration::from_secs(10) {
             thread::sleep(Duration::from_millis(50));
         }
         let left: Vec<_> = w.iter().filter(|p| alive(**p)).collect();

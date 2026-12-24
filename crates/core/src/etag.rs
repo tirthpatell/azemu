@@ -108,9 +108,12 @@ mod tests {
     fn format_and_monotonic() {
         let mut prev = String::new();
         let mut seen = HashSet::new();
+        // the first digits follow the date (0x8D until July 2027), so the value is compared with the clock
+        let start = now_ticks();
         for _ in 0..10_000 {
             let e = new_etag();
-            assert!(e.starts_with("\"0x8D") && e.ends_with('"'), "{e}");
+            let hex = e.strip_prefix("\"0x").and_then(|e| e.strip_suffix('"')).unwrap_or_else(|| panic!("{e}"));
+            assert!(u64::from_str_radix(hex, 16).unwrap() >= start && hex == hex.to_uppercase(), "{e}");
             assert_eq!(e.len(), "\"0x8DAB86A4C0A1B2C\"".len(), "{e}");
             assert!(seen.insert(e.clone()), "duplicate {e}");
             // same length hex, so lexicographic order equals numeric order

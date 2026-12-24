@@ -114,7 +114,8 @@ async fn ttl_expires_documents_lazily() {
             "POST",
             "dbs/d/colls",
             &[],
-            &json!({"id": "c", "defaultTtl": 1, "partitionKey": {"paths": ["/pk"], "kind": "Hash", "version": 2}}),
+            // `_ts` is in whole seconds: with 1, a document written at the end of a second would be gone at once
+            &json!({"id": "c", "defaultTtl": 2, "partitionKey": {"paths": ["/pk"], "kind": "Hash", "version": 2}}),
         )
         .await;
     assert_eq!(r.status, 201);
@@ -122,7 +123,7 @@ async fn ttl_expires_documents_lazily() {
     h.doc("d", "c", &json!("k"), &json!({"id": "forever", "pk": "k", "ttl": -1})).await;
     assert_eq!(h.doc("d", "c", &json!("k"), &json!({"id": "bad", "pk": "k", "ttl": 0})).await.status, 400);
     assert_eq!(h.req("GET", "dbs/d/colls/c/docs/short", &[(PK, "[\"k\"]")], "").await.status, 200);
-    tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
     assert_eq!(h.req("GET", "dbs/d/colls/c/docs/short", &[(PK, "[\"k\"]")], "").await.status, 404);
     assert_eq!(h.req("GET", "dbs/d/colls/c/docs/forever", &[(PK, "[\"k\"]")], "").await.status, 200);
 }

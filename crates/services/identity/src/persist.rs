@@ -67,6 +67,7 @@ impl IdentityService {
         let key = SigningKey::from_components(&comps).map_err(bad)?;
         *self.key.current.lock() = Some(Arc::new(key));
         self.key.generation.store(1, Ordering::SeqCst);
+        self.key.loaded.store(1, Ordering::SeqCst);
         Ok(())
     }
 }

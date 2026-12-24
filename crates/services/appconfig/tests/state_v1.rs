@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use azemu_appconfig::AppConfigService;
+use azemu_appconfig::{AppConfigService, Limits};
 use azemu_core::testing::TestServer;
 use azemu_core::Service;
 use common::*;
@@ -85,7 +85,8 @@ async fn version_1_files_still_load() {
     std::fs::copy(fixture_dir().join("appconfig.state"), dir.join("appconfig.state"))
         .expect("tests/state-v1/appconfig/appconfig.state is checked in");
 
-    let svc = Arc::new(AppConfigService::new());
+    // the fixture's revisions are from November 2026: with the default 30 days they would be dropped as too old
+    let svc = Arc::new(AppConfigService::with_limits(Limits { revision_age_secs: i64::MAX, ..Limits::default() }));
     if let Err(e) = svc.load(&dir) {
         panic!(
             "Version 1 App Configuration state files no longer load: {e}\nA change broke the reading of files people have on disk. Raise VERSION in \
