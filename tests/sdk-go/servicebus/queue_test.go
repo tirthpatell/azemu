@@ -9,6 +9,7 @@ import (
 )
 
 func TestQueue_SendThenReceivePeekLockAndCompleteLeavesTheQueueEmpty(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-basic"))
 	q := "q-basic"
 	send(t, c, q, &azservicebus.Message{
@@ -36,6 +37,7 @@ func TestQueue_SendThenReceivePeekLockAndCompleteLeavesTheQueueEmpty(t *testing.
 }
 
 func TestQueue_AbandonRedeliversTheMessageWithADeliveryCountOfTwo(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-abandon"))
 	send(t, c, "q-abandon", text("again"))
 	r := newReceiver(t, c, "q-abandon", nil)
@@ -54,6 +56,7 @@ func TestQueue_AbandonRedeliversTheMessageWithADeliveryCountOfTwo(t *testing.T) 
 }
 
 func TestQueue_DeadLetterWithReasonAndDescriptionLandsInTheDeadLetterSubQueue(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-dlq"))
 	send(t, c, "q-dlq", text("poison"))
 	r := newReceiver(t, c, "q-dlq", nil)
@@ -70,6 +73,7 @@ func TestQueue_DeadLetterWithReasonAndDescriptionLandsInTheDeadLetterSubQueue(t 
 }
 
 func TestQueue_DeferredMessageIsNotReceivedNormallyButCanBeFetchedBySequenceNumber(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-defer"))
 	send(t, c, "q-defer", text("first"), text("second"))
 	r := newReceiver(t, c, "q-defer", nil)
@@ -97,6 +101,7 @@ func TestQueue_DeferredMessageIsNotReceivedNormallyButCanBeFetchedBySequenceNumb
 }
 
 func TestQueue_ReceiveAndDeleteModeRemovesTheMessageAtOnce(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-rad"))
 	send(t, c, "q-rad", text("gone"))
 	r := newReceiver(t, c, "q-rad", &azservicebus.ReceiverOptions{ReceiveMode: azservicebus.ReceiveModeReceiveAndDelete})
@@ -112,6 +117,7 @@ func TestQueue_ReceiveAndDeleteModeRemovesTheMessageAtOnce(t *testing.T) {
 }
 
 func TestQueue_ReceiveMessagesReturnsWhatIsThereWhenTheContextEnds(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-partial"))
 	send(t, c, "q-partial", text("1"), text("2"), text("3"))
 	r := newReceiver(t, c, "q-partial", nil)
@@ -129,6 +135,7 @@ func TestQueue_ReceiveMessagesReturnsWhatIsThereWhenTheContextEnds(t *testing.T)
 }
 
 func TestQueue_PeekDoesNotLockAndCanStartFromASequenceNumber(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-peek"))
 	send(t, c, "q-peek", text("a"), text("b"), text("c"))
 	r := newReceiver(t, c, "q-peek", nil)
@@ -153,6 +160,7 @@ func TestQueue_PeekDoesNotLockAndCanStartFromASequenceNumber(t *testing.T) {
 }
 
 func TestQueue_BatchSendDeliversEveryMessageInOrderAndStopsWhenTheBatchIsFull(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-batch"))
 	s, _ := c.NewSender("q-batch", nil)
 	defer s.Close(context.Background())
@@ -191,6 +199,7 @@ func TestQueue_BatchSendDeliversEveryMessageInOrderAndStopsWhenTheBatchIsFull(t 
 }
 
 func TestQueue_BatchOfThousandMessagesFitsInSeveralBatchesAndAllArrive(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-many"))
 	s, _ := c.NewSender("q-many", nil)
 	defer s.Close(context.Background())
@@ -237,6 +246,7 @@ func TestQueue_BatchOfThousandMessagesFitsInSeveralBatchesAndAllArrive(t *testin
 }
 
 func TestQueue_LargeMessageOfTwoHundredKiBCrossesManyAmqpFramesIntact(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-large"))
 	body := make([]byte, 200*1024)
 	for i := range body {
@@ -257,6 +267,7 @@ func TestQueue_LargeMessageOfTwoHundredKiBCrossesManyAmqpFramesIntact(t *testing
 }
 
 func TestQueue_MessageOverTheSizeLimitIsRefused(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-toobig"))
 	s, _ := c.NewSender("q-toobig", nil)
 	defer s.Close(context.Background())
@@ -267,6 +278,7 @@ func TestQueue_MessageOverTheSizeLimitIsRefused(t *testing.T) {
 }
 
 func TestQueue_ScheduledMessageIsHiddenUntilItsTimeAndCanBeCancelled(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-sched"))
 	s, _ := c.NewSender("q-sched", nil)
 	defer s.Close(context.Background())
@@ -298,6 +310,7 @@ func TestQueue_ScheduledMessageIsHiddenUntilItsTimeAndCanBeCancelled(t *testing.
 }
 
 func TestQueue_MessageWithTimeToLiveExpiresAndIsGone(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-ttl"))
 	send(t, c, "q-ttl", &azservicebus.Message{Body: []byte("short"), TimeToLive: ptr(time.Second)})
 	time.Sleep(2200 * time.Millisecond)
@@ -309,6 +322,7 @@ func TestQueue_MessageWithTimeToLiveExpiresAndIsGone(t *testing.T) {
 }
 
 func TestQueue_CompetingReceiversTogetherGetEveryMessageExactlyOnce(t *testing.T) {
+	t.Parallel()
 	c := newClient(t, nsWithQueue(t, "q-compete"))
 	const n = 60
 	s, _ := c.NewSender("q-compete", nil)

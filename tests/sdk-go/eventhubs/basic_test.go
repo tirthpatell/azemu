@@ -11,6 +11,7 @@ import (
 )
 
 func TestSend_EventToAPartitionIsReadBackFromEarliestWithItsPropertiesAndSystemFields(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub1")
 	sendTo(t, p, &azeventhubs.EventDataBatchOptions{PartitionID: ptr("1")}, &azeventhubs.EventData{
@@ -35,6 +36,7 @@ func TestSend_EventToAPartitionIsReadBackFromEarliestWithItsPropertiesAndSystemF
 }
 
 func TestSend_OtherPartitionsDoNotSeeAnEventSentToOne(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub2")
 	sendTo(t, p, &azeventhubs.EventDataBatchOptions{PartitionID: ptr("2")}, ev("only on 2"))
@@ -48,6 +50,7 @@ func TestSend_OtherPartitionsDoNotSeeAnEventSentToOne(t *testing.T) {
 }
 
 func TestSend_BatchWithPartitionKeyAlwaysLandsOnTheSamePartition(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub3")
 	for i := 0; i < 3; i++ {
@@ -74,6 +77,7 @@ func TestSend_BatchWithPartitionKeyAlwaysLandsOnTheSamePartition(t *testing.T) {
 }
 
 func TestSend_BatchOfManyEventsKeepsOrderWithinAPartition(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub4")
 	var evs []*azeventhubs.EventData
@@ -94,6 +98,7 @@ func TestSend_BatchOfManyEventsKeepsOrderWithinAPartition(t *testing.T) {
 }
 
 func TestSend_BatchStopsAcceptingEventsWhenFullWithErrEventDataTooLarge(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub5")
 	ctx := ctxT(t, 20*time.Second)
@@ -120,6 +125,7 @@ func TestSend_BatchStopsAcceptingEventsWhenFullWithErrEventDataTooLarge(t *testi
 }
 
 func TestStart_FromLatestSkipsOldEventsAndSeesNewOnes(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub6")
 	sendTo(t, p, &azeventhubs.EventDataBatchOptions{PartitionID: ptr("0")}, ev("old"))
@@ -146,6 +152,7 @@ func TestStart_FromLatestSkipsOldEventsAndSeesNewOnes(t *testing.T) {
 }
 
 func TestStart_FromASequenceNumberInclusiveAndExclusive(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub7")
 	sendTo(t, p, &azeventhubs.EventDataBatchOptions{PartitionID: ptr("0")}, ev("a"), ev("b"), ev("c"), ev("d"))
@@ -171,6 +178,7 @@ func TestStart_FromASequenceNumberInclusiveAndExclusive(t *testing.T) {
 }
 
 func TestStart_FromAnOffsetAndFromAnEnqueuedTime(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub8")
 	sendTo(t, p, &azeventhubs.EventDataBatchOptions{PartitionID: ptr("0")}, ev("before"))
@@ -192,6 +200,7 @@ func TestStart_FromAnOffsetAndFromAnEnqueuedTime(t *testing.T) {
 }
 
 func TestProperties_EventHubPropertiesListFourPartitionsAndTheName(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	skipIfNoGeoReplicationFactor(t, ns, "hub9")
 	p := newProducer(t, ns, "hub9")
@@ -205,6 +214,7 @@ func TestProperties_EventHubPropertiesListFourPartitionsAndTheName(t *testing.T)
 }
 
 func TestProperties_PartitionPropertiesFollowTheEventsSent(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub9b")
 	empty, err := p.GetPartitionProperties(ctxT(t, 20*time.Second), "0", nil)
@@ -225,6 +235,7 @@ func TestProperties_PartitionPropertiesFollowTheEventsSent(t *testing.T) {
 }
 
 func TestProperties_PartitionPropertiesOfAMissingPartitionIsAnError(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	ensureHub(t, ns, "hub9c", "")
 	p, err := azeventhubs.NewProducerClientFromConnectionString(connStr(ns), "hub9c", &azeventhubs.ProducerClientOptions{RetryOptions: azeventhubs.RetryOptions{MaxRetries: -1}})
@@ -244,6 +255,7 @@ func TestProperties_PartitionPropertiesOfAMissingPartitionIsAnError(t *testing.T
 }
 
 func TestConsumerGroups_EachGroupReadsEveryEventIndependently(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub10")
 	sendTo(t, p, &azeventhubs.EventDataBatchOptions{PartitionID: ptr("0")}, ev("one"), ev("two"))
@@ -257,6 +269,7 @@ func TestConsumerGroups_EachGroupReadsEveryEventIndependently(t *testing.T) {
 }
 
 func TestOwnerLevel_AHigherEpochTakesThePartitionAndTheLowerReceiverGetsAnError(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub11")
 	sendTo(t, p, &azeventhubs.EventDataBatchOptions{PartitionID: ptr("0")}, ev("x"))
@@ -288,6 +301,7 @@ func TestOwnerLevel_AHigherEpochTakesThePartitionAndTheLowerReceiverGetsAnError(
 }
 
 func TestSend_LargeEventOfHalfAMegabyteCrossesManyAmqpFramesIntact(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	p := newProducer(t, ns, "hub12")
 	body := make([]byte, 500*1024)

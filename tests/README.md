@@ -18,6 +18,7 @@ The suites are also working examples of pointing each SDK at the emulator; [`doc
 
 `run_all.sh [binary]` runs the Python, replay, Rust, JavaScript, Go, Java and .NET suites one after the other against one binary and prints a summary (about an hour; run it
 alone; `SKIP="java rust"` leaves suites out). `run_sdk_suites.py` runs the Python suites in parallel. The replay of recorded Azure traffic is in
-[`tools/replay`](../tools/replay/README.md). The emulator's own unit and integration tests are `cargo test -p azemu-<crate>` (or `cargo test --workspace`).
+[`tools/replay`](../tools/replay/README.md). The emulator's own unit and integration tests are `cargo test -p azemu-<crate>` (or `cargo test --workspace`; CI runs
+them side by side with [cargo-nextest](https://nexte.st): `cargo nextest run --workspace`, settings in `.config/nextest.toml`).
 
 A suite needs a built emulator: `cargo build -p azemu` gives `target/debug/azemu`, or use a release binary.

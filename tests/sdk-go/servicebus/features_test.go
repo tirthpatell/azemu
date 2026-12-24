@@ -12,6 +12,7 @@ import (
 )
 
 func TestQueue_AbandonUntilMaxDeliveryCountMovesTheMessageToTheDeadLetterQueue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := newNS()
 	newAdmin(t, ns).CreateQueue(ctx, "maxdel", &admin.CreateQueueOptions{Properties: &admin.QueueProperties{MaxDeliveryCount: ptr(int32(3))}})
@@ -37,6 +38,7 @@ func TestQueue_AbandonUntilMaxDeliveryCountMovesTheMessageToTheDeadLetterQueue(t
 }
 
 func TestQueue_ExpiredLockReturnsTheMessageAndCompletingTheOldLockFailsWithLockLost(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := newNS()
 	newAdmin(t, ns).CreateQueue(ctx, "lockexp", &admin.CreateQueueOptions{Properties: &admin.QueueProperties{LockDuration: ptr("PT5S")}})
@@ -58,6 +60,7 @@ func TestQueue_ExpiredLockReturnsTheMessageAndCompletingTheOldLockFailsWithLockL
 }
 
 func TestQueue_RenewMessageLockExtendsTheLock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := newNS()
 	newAdmin(t, ns).CreateQueue(ctx, "renew", &admin.CreateQueueOptions{Properties: &admin.QueueProperties{LockDuration: ptr("PT5S")}})
@@ -80,6 +83,7 @@ func TestQueue_RenewMessageLockExtendsTheLock(t *testing.T) {
 }
 
 func TestQueue_DuplicateDetectionDropsASecondMessageWithTheSameMessageId(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := newNS()
 	newAdmin(t, ns).CreateQueue(ctx, "dupdet", &admin.CreateQueueOptions{Properties: &admin.QueueProperties{RequiresDuplicateDetection: ptr(true), DuplicateDetectionHistoryTimeWindow: ptr("PT5M")}})
@@ -98,6 +102,7 @@ func TestQueue_DuplicateDetectionDropsASecondMessageWithTheSameMessageId(t *test
 }
 
 func TestQueue_DeadLetteringOnExpirationMovesAnExpiredMessageToTheDeadLetterQueue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := newNS()
 	newAdmin(t, ns).CreateQueue(ctx, "dlexp", &admin.CreateQueueOptions{Properties: &admin.QueueProperties{DeadLetteringOnMessageExpiration: ptr(true)}})
@@ -113,6 +118,7 @@ func TestQueue_DeadLetteringOnExpirationMovesAnExpiredMessageToTheDeadLetterQueu
 
 // Azure takes a full address as ForwardTo (a bare name is "Absolute URI must be provided") and the target has to exist.
 func TestQueue_AutoForwardMovesMessagesToTheTargetQueue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := newNS()
 	a := newAdmin(t, ns)
@@ -144,6 +150,7 @@ func sessMsg(session, body string) *azservicebus.Message {
 }
 
 func TestSession_AcceptSessionReceivesOnlyThatSessionsMessagesInOrder(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	newSessionQueue(t, ns, "sq1")
 	c := newClient(t, ns)
@@ -169,6 +176,7 @@ func TestSession_AcceptSessionReceivesOnlyThatSessionsMessagesInOrder(t *testing
 }
 
 func TestSession_AcceptNextSessionPicksAnAvailableSessionAndTwoReceiversGetDifferentOnes(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	newSessionQueue(t, ns, "sq2")
 	c := newClient(t, ns)
@@ -189,6 +197,7 @@ func TestSession_AcceptNextSessionPicksAnAvailableSessionAndTwoReceiversGetDiffe
 }
 
 func TestSession_AcceptNextSessionWhenNoneHaveMessagesTimesOutWithNoSessionAvailable(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	newSessionQueue(t, ns, "sq3")
 	c := newClient(t, ns)
@@ -209,6 +218,7 @@ func TestSession_AcceptNextSessionWhenNoneHaveMessagesTimesOutWithNoSessionAvail
 }
 
 func TestSession_StateIsStoredPerSessionAndSurvivesReceivers(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	newSessionQueue(t, ns, "sq4")
 	c := newClient(t, ns)
@@ -239,6 +249,7 @@ func TestSession_StateIsStoredPerSessionAndSurvivesReceivers(t *testing.T) {
 }
 
 func TestSession_SecondReceiverForAHeldSessionIsRefused(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	newSessionQueue(t, ns, "sq5")
 	c := newClient(t, ns)
@@ -258,6 +269,7 @@ func TestSession_SecondReceiverForAHeldSessionIsRefused(t *testing.T) {
 }
 
 func TestSession_RenewSessionLockMovesLockedUntilForward(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	newSessionQueue(t, ns, "sq6")
 	c := newClient(t, ns)
@@ -278,6 +290,7 @@ func TestSession_RenewSessionLockMovesLockedUntilForward(t *testing.T) {
 }
 
 func TestSession_ListSessionsShowsSessionsWithMessages(t *testing.T) {
+	t.Parallel()
 	ns := newNS()
 	newSessionQueue(t, ns, "sq7")
 	c := newClient(t, ns)
@@ -299,6 +312,7 @@ func TestSession_ListSessionsShowsSessionsWithMessages(t *testing.T) {
 // ---- topics ----
 
 func TestTopic_EachSubscriptionGetsItsOwnCopyOfEveryMessage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := newNS()
 	a := newAdmin(t, ns)
@@ -322,6 +336,7 @@ func TestTopic_EachSubscriptionGetsItsOwnCopyOfEveryMessage(t *testing.T) {
 }
 
 func TestTopic_SqlAndCorrelationRulesRouteMessagesAndTheActionAddsAProperty(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := newNS()
 	a := newAdmin(t, ns)
@@ -361,6 +376,7 @@ func TestTopic_SqlAndCorrelationRulesRouteMessagesAndTheActionAddsAProperty(t *t
 }
 
 func TestTopic_SubscriptionDeadLetterQueueAndPathOfTheSubQueue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := newNS()
 	a := newAdmin(t, ns)
@@ -384,6 +400,7 @@ func TestTopic_SubscriptionDeadLetterQueueAndPathOfTheSubQueue(t *testing.T) {
 }
 
 func TestTopic_SessionEnabledSubscriptionDeliversPerSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := newNS()
 	a := newAdmin(t, ns)

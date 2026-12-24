@@ -73,6 +73,15 @@ fn http_get(port: u16, path: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
+/// The port of an emulator started with `--port 0`, from the ready line in its log. Nothing else can take a port between finding it
+/// free and using it, which happens when many emulators start at once.
+fn ready_port(log: &std::path::Path) -> Option<u16> {
+    let text = std::fs::read_to_string(log).ok()?;
+    let line = text.lines().find(|l| l.starts_with("azemu ready "))?;
+    let gateway = line.split_whitespace().find_map(|w| w.strip_prefix("gateway="))?;
+    gateway.rsplit(':').next()?.parse().ok()
+}
+
 fn start() -> Emu {
     if let Ok(g) = std::env::var("AZEMU_GATEWAY") {
         let port: u16 = g.trim_end_matches('/').rsplit(':').next().and_then(|p| p.parse().ok()).expect("AZEMU_GATEWAY needs a port");
@@ -82,16 +91,13 @@ fn start() -> Emu {
     }
     let bin = emulator_binary();
     assert!(bin.exists(), "emulator binary not found at {bin:?}; build it with `cargo build -p azemu` in the repository root");
-    let port = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-        l.local_addr().expect("addr").port()
-    };
-    let dir = std::env::temp_dir().join(format!("azemu-rust-older-{}-{}", std::process::id(), port));
+    let dir = std::env::temp_dir().join(format!("azemu-rust-older-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("cert dir");
     let log = std::fs::File::create(dir.join("azemu.log")).expect("log");
     let log2 = log.try_clone().expect("log clone");
     let child = Command::new(&bin)
-        .args(["--port", &port.to_string(), "--cert-dir"])
+        .args(["--port", "0", "--cert-dir"])
         .arg(&dir)
         .args(["--log-level", "debug"])
         .stdout(Stdio::from(log))
@@ -103,9 +109,11 @@ fn start() -> Emu {
         libc::atexit(stop_emulator);
     }
     let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        if http_get(port, "/_azemu/health").is_some_and(|r| r.starts_with("HTTP/1.1 200")) {
-            break;
+    let port = loop {
+        if let Some(port) = ready_port(&dir.join("azemu.log")) {
+            if http_get(port, "/_azemu/health").is_some_and(|r| r.starts_with("HTTP/1.1 200")) {
+                break port;
+            }
         }
         if let Some(c) = CHILD.lock().unwrap().as_mut() {
             if let Ok(Some(st)) = c.try_wait() {
@@ -113,8 +121,8 @@ fn start() -> Emu {
             }
         }
         assert!(Instant::now() < deadline, "emulator did not become healthy");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+        std::thread::sleep(Duration::from_millis(50));
+    };
     let e = Emu { port, ca_pem: Some(dir.join("ca.pem")), dir: Some(dir) };
     trust(&e);
     e

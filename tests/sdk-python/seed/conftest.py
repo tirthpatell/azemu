@@ -29,7 +29,7 @@ import emubin
 _spec = importlib.util.spec_from_file_location("azemu_root_conftest", pathlib.Path(__file__).resolve().parents[1] / "conftest.py")
 _root = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_root)
-ROOT, Emu, _free_port, _wait_healthy = _root.ROOT, _root.Emu, _root._free_port, _root._wait_healthy
+ROOT, Emu, _ready_port, _wait_healthy = _root.ROOT, _root.Emu, _root._ready_port, _root._wait_healthy
 
 
 class Seeded:
@@ -45,14 +45,14 @@ class Seeded:
         binary = emubin.unified() or str(ROOT / "target" / "debug" / "azemu")
         if not os.path.exists(binary):
             pytest.fail(f"no unified emulator binary at {binary}; run `cargo build -p azemu` first")
-        port = _free_port()
         # a relative path, as a user gives it: the program is started in the directory that holds the file
-        args = [binary, "--port", str(port), "--cert-dir", str(self.work / "certs"), "--seed", self.seed_file.name]
+        args = [binary, "--port", "0", "--cert-dir", str(self.work / "certs"), "--seed", self.seed_file.name]
         with open(self.log_path, "wb") as log:
             self.proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=self.work)
         if expect_failure:
             code = self.proc.wait(timeout=30)
             return code, self.log_path.read_text(errors="replace")
+        port = _ready_port(self.log_path, self.proc)
         _wait_healthy(port, self.proc)
         self.emu = Emu(port, str(self.work / "certs" / "ca.pem"), proc=self.proc)
         return self

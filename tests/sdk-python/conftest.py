@@ -23,6 +23,7 @@ Environment overrides:
 
 import os
 import pathlib
+import re
 import socket
 import subprocess
 import tempfile
@@ -143,6 +144,21 @@ def _wait_healthy(port: int, proc, timeout: float = 20.0) -> None:
     raise RuntimeError(f"emulator did not become healthy on port {port}: {last}")
 
 
+def _ready_port(log_path, proc, timeout: float = 20.0) -> int:
+    """The port of an emulator started with `--port 0`, from the ready line in its log. Nothing else can take a port between
+    finding it free and using it, which happens when many emulators start at once."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        ended = proc.poll() is not None
+        found = re.search(rb"^azemu ready gateway=\S+:(\d+) ", pathlib.Path(log_path).read_bytes(), re.M)
+        if found:
+            return int(found[1])
+        if ended:
+            raise RuntimeError(f"emulator exited early with code {proc.returncode}")
+        time.sleep(0.05)
+    raise RuntimeError("emulator did not print its ready line")
+
+
 @pytest.fixture(scope="session")
 def emu(azemu_service):
     if AZURE:
@@ -164,15 +180,15 @@ def emu(azemu_service):
     if not binary:
         pytest.fail(emubin.missing_message())
 
-    port = _free_port()
     with tempfile.TemporaryDirectory(prefix="azemu-certs-") as cert_dir:
         log = open(os.path.join(cert_dir, "azemu.log"), "wb")
         proc = subprocess.Popen(
-            [binary, "--port", str(port), "--cert-dir", cert_dir, "--log-level", "debug"],
+            [binary, "--port", "0", "--cert-dir", cert_dir, "--log-level", "debug"],
             stdout=log,
             stderr=subprocess.STDOUT,
         )
         try:
+            port = _ready_port(log.name, proc)
             _wait_healthy(port, proc)
             yield Emu(port, os.path.join(cert_dir, "ca.pem"), proc=proc)
         finally:

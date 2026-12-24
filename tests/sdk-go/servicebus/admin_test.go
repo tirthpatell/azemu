@@ -13,6 +13,7 @@ import (
 )
 
 func TestAdmin_CreateGetUpdateDeleteQueueRoundTripsProperties(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := newAdmin(t, newNS())
 	_, err := a.CreateQueue(ctx, "adm-q", &admin.CreateQueueOptions{Properties: &admin.QueueProperties{
@@ -48,6 +49,7 @@ func TestAdmin_CreateGetUpdateDeleteQueueRoundTripsProperties(t *testing.T) {
 }
 
 func TestAdmin_CreateExistingQueueIsConflict409(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := newAdmin(t, newNS())
 	if _, err := a.CreateQueue(ctx, "dupq", nil); err != nil {
@@ -61,6 +63,7 @@ func TestAdmin_CreateExistingQueueIsConflict409(t *testing.T) {
 }
 
 func TestAdmin_ListQueuesPagesThroughAllOfThem(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := newAdmin(t, newNS())
 	for i := 0; i < 7; i++ {
@@ -82,6 +85,7 @@ func TestAdmin_ListQueuesPagesThroughAllOfThem(t *testing.T) {
 }
 
 func TestAdmin_RuntimePropertiesCountActiveDeadLetteredAndScheduledMessages(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ns := newNS()
 	a := newAdmin(t, ns)
@@ -107,6 +111,7 @@ func TestAdmin_RuntimePropertiesCountActiveDeadLetteredAndScheduledMessages(t *t
 }
 
 func TestAdmin_NamespacePropertiesAnswer(t *testing.T) {
+	t.Parallel()
 	a := newAdmin(t, newNS())
 	p, err := a.GetNamespaceProperties(context.Background(), nil)
 	if err != nil {
@@ -118,6 +123,7 @@ func TestAdmin_NamespacePropertiesAnswer(t *testing.T) {
 }
 
 func TestAdmin_TopicSubscriptionAndRulesCrud(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := newAdmin(t, newNS())
 	if _, err := a.CreateTopic(ctx, "t1", &admin.CreateTopicOptions{Properties: &admin.TopicProperties{RequiresDuplicateDetection: ptr(true), DuplicateDetectionHistoryTimeWindow: ptr("PT1M")}}); err != nil {
@@ -194,6 +200,7 @@ func TestAdmin_TopicSubscriptionAndRulesCrud(t *testing.T) {
 }
 
 func TestAdmin_InvalidLockDurationIsBadRequest400(t *testing.T) {
+	t.Parallel()
 	a := newAdmin(t, newNS())
 	_, err := a.CreateQueue(context.Background(), "badlock", &admin.CreateQueueOptions{Properties: &admin.QueueProperties{LockDuration: ptr("PT10M")}})
 	var re *azcore.ResponseError

@@ -100,22 +100,22 @@ def test_a_send_only_string_cannot_consume_the_offset_fetch_is_refused(world):
     assert KafkaError.TOPIC_AUTHORIZATION_FAILED in codes(errors), texts(errors)
 
 
-def test_the_root_and_the_listen_only_string_consume(world):
-    for cred in (world.eh.root, world.eh.listen):
-        msgs, errors = consume(world, plain(world, cred.conn), seconds=8)
-        assert KafkaError.TOPIC_AUTHORIZATION_FAILED not in codes(errors), (cred.name, texts(errors))
+@pytest.mark.parametrize("rule", ["root", "listen"])
+def test_the_root_and_the_listen_only_string_consume(world, rule):
+    cred = getattr(world.eh, rule)
+    msgs, errors = consume(world, plain(world, cred.conn), seconds=8)
+    assert KafkaError.TOPIC_AUTHORIZATION_FAILED not in codes(errors), (cred.name, texts(errors))
 
 
-def test_a_wrong_key_an_unknown_policy_and_a_password_that_is_no_connection_string_are_refused(world):
+@pytest.mark.parametrize("password, text", [
+    ("Endpoint=sb://{host}/;SharedAccessKeyName={name};SharedAccessKey={key}x", "Invalid SASL PLAIN password."),
+    ("Endpoint=sb://{host}/;SharedAccessKeyName=nobody;SharedAccessKey={key}", "Invalid SASL PLAIN password."),
+    ("this is not a connection string", "The Service Bus connection string is not of the expected format."),
+], ids=["wrong_key", "unknown_policy", "no_connection_string"])
+def test_a_wrong_key_an_unknown_policy_and_a_password_that_is_no_connection_string_are_refused(world, password, text):
     root = world.eh.root
-    ep = f"Endpoint=sb://{world.eh.host}/"
-    for password, text in (
-        (f"{ep};SharedAccessKeyName={root.name};SharedAccessKey={root.key}x", "Invalid SASL PLAIN password."),
-        (f"{ep};SharedAccessKeyName=nobody;SharedAccessKey={root.key}", "Invalid SASL PLAIN password."),
-        ("this is not a connection string", "The Service Bus connection string is not of the expected format."),
-    ):
-        _, side = produce(world, plain(world, password))
-        assert text in texts(side), (password[:12], texts(side))
+    _, side = produce(world, plain(world, password.format(host=world.eh.host, name=root.name, key=root.key)))
+    assert text in texts(side), (password[:12], texts(side))
 
 
 def test_another_user_name_is_refused(world):
@@ -142,11 +142,14 @@ def test_a_principal_with_no_role_cannot_produce_and_its_consumer_gets_a_transpo
     assert KafkaError.TOPIC_AUTHORIZATION_FAILED not in codes(errors), "no Kafka error code on the consumer's side: the connection is closed"
 
 
-def test_a_token_for_another_audience_or_with_its_signature_changed_is_refused_at_the_login(world, main):
+def test_a_token_with_its_signature_changed_is_refused_at_the_login(world, main):
     host = f"{world.eh.namespace}.servicebus.windows.net"
     good = main.token(SCOPE_FMT.format(host=host))
     changed = good[:-4] + ("AAAA" if not good.endswith("AAAA") else "BBBB")
     _, side = produce(world, oauth(world, token=changed))
     assert "InvalidSignature: Invalid authorization token signature." in texts(side), texts(side)
+
+
+def test_a_token_for_another_audience_is_refused_at_the_login(world, main):
     _, side = produce(world, oauth(world, token=main.token("https://vault.azure.net/.default")))
     assert "Invalid URI: The format of the URI could not be determined." in texts(side), texts(side)

@@ -51,7 +51,8 @@ def test_entities_and_messages_in_every_state_survive(persistent, how):
             for i in range(5):
                 s.send_messages(ServiceBusMessage(f"m{i}", message_id=f"id{i}", application_properties={"n": i}, subject="subj"))
             s.send_messages(ServiceBusMessage("again", message_id="id0"))  # a duplicate: dropped
-            when = datetime.now(timezone.utc) + timedelta(seconds=6)
+            # late enough to be still scheduled after the restart, also on a busy machine
+            when = datetime.now(timezone.utc) + timedelta(seconds=12)
             sched_seq = s.schedule_messages(ServiceBusMessage("later", message_id="sched"), when)[0]
         with client.get_topic_sender("events") as s:
             s.send_messages([ServiceBusMessage("red one", application_properties={"color": "red"}), ServiceBusMessage("blue one", application_properties={"color": "blue"})])
