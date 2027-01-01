@@ -82,7 +82,7 @@ rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "
 # data formats
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
-quick-xml = { version = "0.42.0", features = ["serialize"] }
+quick-xml = { version = "0.43.0", features = ["serialize"] }
 time = { version = "0.3.55", features = ["formatting", "parsing", "macros", "serde", "std"] }
 uuid = { version = "1.29.2", features = ["v4"] }
 base64 = "0.23.1"
